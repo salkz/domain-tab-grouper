@@ -95,8 +95,13 @@ python3 scripts/make_icons.py icons   # redraws the icons
 tested in plain Node. To try a change, reload the extension on
 `chrome://extensions`.
 
-Pushing a tag like `v1.0.1` makes GitHub Actions run the tests and attach the
-zip to a release. Bump `version` in `manifest.json` and `package.json` first.
+Releases are made by [release-please](https://github.com/googleapis/release-please).
+It keeps a pull request open that bumps `version` in `manifest.json` and
+`package.json` and adds to `CHANGELOG.md`, from the
+[Conventional Commits](https://www.conventionalcommits.org/) merged since the
+last release: `fix` bumps the patch number, `feat` the minor, and a breaking
+change (`feat!:`) the major. Merging that pull request tags the release, and
+GitHub Actions runs the tests and attaches the zip to it.
 
 ## Contributing
 
