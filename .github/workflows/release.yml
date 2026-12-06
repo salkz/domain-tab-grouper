@@ -1,30 +1,67 @@
 name: Release
 
+# release-please keeps a pull request open that bumps the version in
+# manifest.json and package.json and adds to CHANGELOG.md, from the
+# Conventional Commits merged since the last release. Merging it tags
+# vX.Y.Z and creates the GitHub release; this workflow then attaches the
+# zip. A tag pushed by hand releases that version instead.
 on:
   push:
+    branches: [main]
     tags: ['v*']
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        if: github.ref_type == 'branch'
       - uses: actions/checkout@v4
+      # The release to attach the zip to: the tag pushed, or on main the
+      # vX.Y.Z tag release-please put on this commit. Looking at the tag
+      # rather than release-please's output lets a failed run be re-run:
+      # release-please has nothing new to do then, but the tag is there.
+      - name: Version
+        id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            TAG=$GITHUB_REF_NAME
+          else
+            git fetch -q --tags origin
+            TAG=$(git tag --points-at "$GITHUB_SHA" | grep -xE 'v[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -n 1) || true
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
+        if: steps.version.outputs.tag != ''
         with:
           node-version: 20
-      - run: npm test
+      - if: steps.version.outputs.tag != ''
+        run: npm test
       - name: Check the tag matches manifest.json
+        if: steps.version.outputs.tag != ''
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           v=$(jq -r .version manifest.json)
-          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME != manifest version $v"; exit 1; }
+          [ "v$v" = "$TAG" ] || { echo "tag $TAG != manifest version $v"; exit 1; }
       - name: Build zip
+        if: steps.version.outputs.tag != ''
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           mkdir -p dist
-          zip -r "dist/domain-tab-grouper-${GITHUB_REF_NAME#v}.zip" manifest.json src icons LICENSE
-      - name: Create release
+          zip -r "dist/domain-tab-grouper-${TAG#v}.zip" manifest.json src icons LICENSE
+      # release-please has made the release on main; a tag pushed by hand
+      # has none yet.
+      - name: Publish the zip
+        if: steps.version.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.zip --generate-notes
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes
+          gh release upload "$TAG" dist/*.zip --clobber
